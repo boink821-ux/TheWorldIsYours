@@ -16,7 +16,7 @@ No boss. No missions. No story calls. In this town you've got two things: your w
 
 ## THE EMPIRE
 - **THE TOWER:** the Pegassi penthouse is locked until you buy or rent it in VC Network. After that, the elevator, balcony, bed, shower and closet are all yours.
-- **THE HUSTLE:** VC Network 1.7.0 is included. Businesses, drug deals, contracts, casino, cars and homes, all from your phone.
+- **THE HUSTLE:** VC Network 1.7.1 is included. Businesses, drug deals, contracts, casino, cars and homes, all from your phone.
 - **THE HIDEOUT:** Jason's Key Lento house is back, with his bed, closet, fridge and boat.
 - **THE FREEDOM:** the story stops after Honest Abe. No more story missions or story calls. Side calls still come in.
 - **THE GIRL:** Mandy is by your side on the pause page.
@@ -27,7 +27,7 @@ This is one man's rise. You play as Jason only, with no switching to Lucia.
 *A free roam mod for GTA VI story mode on PC, on the unofficial [VODKA](https://github.com/skuza-oss/vodka) port. You need your own copy of the game, build 1.0.2.1. No game files are included.*
 
 ## GET IN THE GAME (VODKA)
-Get the zip from [Releases](../../releases). It has the mod, the save, [VC Network](https://github.com/boink821-ux/VCnetwork) 1.7.0 (the mod needs it) and ViceHook 0.31.0. The save is only in the zip, not in this repository.
+Get the zip from [Releases](../../releases). It has the mod, the save, [VC Network](https://github.com/boink821-ux/VCnetwork) 1.7.1 (the mod needs it) and ViceHook 0.31.0. The save is only in the zip, not in this repository.
 
 1. Close the game and unzip.
 2. Drag the `mods` folder into your VODKA folder, the one with `vodka.exe` in it.

@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.0.1 (2026-12-28)
+Only VC Network changed: it's 1.7.1 now. The World Is Yours itself and its save are the same as in 1.0.0, and its log still says 1.0.0.
+
+- Fixed: moving money from the Bank of Hialeah to BuckMe failed with "Could not verify your bank account" when BuckMe was empty or nearly empty, as in the save that comes with this mod. No money was lost: it's still in the Bank of Hialeah, so move it again after updating.
+
 ## 1.0.0 (2026-12-28)
 The first public version.
 
