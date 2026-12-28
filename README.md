@@ -24,7 +24,7 @@ No boss. No missions. No story calls. In this town you've got two things: your w
 
 This is one man's rise. You play as Jason only, with no switching to Lucia.
 
-*A free roam mod for GTA VI story mode on PC, on the unofficial [VODKA](https://github.com/skuza-oss/vodka) port. You need your own copy of the game, build 1.0.2.1. No game files are included.*
+*A free roam mod for GTA VI story mode on PC, on the unofficial VODKA port. You need your own copy of the game, build 1.0.2.1. No game files are included.*
 
 ## GET IN THE GAME (VODKA)
 Get the zip from [Releases](../../releases). It has the mod, the save, [VC Network](https://github.com/boink821-ux/VCnetwork) 1.7.1 (the mod needs it) and ViceHook 0.31.0. The save is only in the zip, not in this repository.
@@ -55,7 +55,7 @@ The result, `target/x86_64-pc-windows-gnu/release/theworldisyours.dll`, is `TheW
 ## CREDITS
 - Mandy on the pause page is adapted from [Mandy's ReLove](https://github.com/Chaneklaus/Mandys-ReLove) by Chaneklaus, with credit to KLVS and Z-ROX, Sweet-Victory, Cosatal and Modmee.
 - Parts are from [PandaMart v7](https://github.com/Leering/PandaMart) by Leering.
-- [ViceHook](https://github.com/0x000NULL/vicehook) by Ethan Aldrich, [VODKA](https://github.com/skuza-oss/vodka) by skuza.
+- [ViceHook](https://github.com/0x000NULL/vicehook) by Ethan Aldrich, VODKA by skuza.
 
 Please don't report problems with this mod to them. What comes from where is in [NOTICE.txt](NOTICE.txt).
 
