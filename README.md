@@ -53,11 +53,7 @@ Rust 1.97.0 with `rust-src` and the `x86_64-pc-windows-gnu` target, and MinGW-w6
 The result, `target/x86_64-pc-windows-gnu/release/theworldisyours.dll`, is `TheWorldIsYours.dll`. Tests: `cargo test -p theworldisyours`. `tools/make-save-file.py` makes `TheWorldIsYours.save`, which goes beside the DLL.
 
 ## CREDITS
-- Mandy on the pause page is adapted from [Mandy's ReLove](https://github.com/Chaneklaus/Mandys-ReLove) by Chaneklaus, with credit to KLVS and Z-ROX, Sweet-Victory, Cosatal and Modmee.
-- Parts are from [PandaMart v7](https://github.com/Leering/PandaMart) by Leering.
-- [ViceHook](https://github.com/0x000NULL/vicehook) by Ethan Aldrich, VODKA by skuza.
-
-Please don't report problems with this mod to them. What comes from where is in [NOTICE.txt](NOTICE.txt).
+Uses work by Chaneklaus, KLVS and Z-ROX, Leering and Ethan Aldrich. Details are in [NOTICE.txt](NOTICE.txt).
 
 ## Licence
 GPL-3.0-or-later, see [LICENSE](LICENSE). You may share and change it under the same licence, with the source code. A fan-made tribute, not connected with the film, Rockstar Games or Take-Two.
