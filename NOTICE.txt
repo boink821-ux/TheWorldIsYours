@@ -1,0 +1,26 @@
+GTA: The World Is Yours
+=======================
+The whole work is under the GPL-3.0-or-later (LICENSE).
+
+Mandy's ReLove, by Chaneklaus (GPL-3.0-or-later)
+https://github.com/Chaneklaus/Mandys-ReLove
+  apps/theworldisyours/src/watch.rs (Mandy on the pause menu's first page) is
+  adapted from its src/wears.rs: the method, the addresses of the game's routines
+  and tables, the first bytes that are checked, the structure offsets, and the two
+  functions that look up a model. Changed 2026-12-28: only the copies made for that
+  page are swapped, and the files are asked for without waiting.
+  Its list of the game's text ids was used to find the three name labels in world.rs;
+  the list itself is not in this mod.
+  Mandy's ReLove names these as its own sources:
+    Protagonist Swap Mod, by Sweet-Victory
+      https://github.com/Sweet-Victory/protagonist-swap-mod
+    Mandy Love, by Cosatal: https://github.com/Cosatal/Mandy-love
+    Modmee Character Editor (the way clothes are put on another character)
+      https://github.com/Modmee/modmee-character-editor
+    KLVS and Z-ROX (its item tables, none of which are in this mod; their notice,
+      which asks for credit, is in NOTICE-Z-ROX.md)
+
+PandaMart v7, by Leering (MIT licence, LICENSE-PandaMart-MIT.txt)
+https://github.com/Leering/PandaMart
+  crates/modsig, crates/phonemod-loader and crates/phonemod-hle, modsig's table and
+  title.rs in changed versions.

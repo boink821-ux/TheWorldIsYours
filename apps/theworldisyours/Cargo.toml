@@ -1,0 +1,29 @@
+[package]
+name = "theworldisyours"
+description = "GTA: The World Is Yours: free roam after Honest Abe, the Pegassi tower for sale, and Jason's house in Key Lento."
+version = "1.0.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lib]
+crate-type = ["cdylib"]
+
+[target.'cfg(windows)'.dependencies]
+modsig = { path = "../../crates/modsig" }
+larp_loader = { path = "../../crates/phonemod-loader", package = "phonemod-loader" }
+windows-sys = { workspace = true, features = [
+    "Win32_Foundation",
+    "Win32_Storage_FileSystem",
+    "Win32_System_Diagnostics_Debug",
+    "Win32_System_LibraryLoader",
+    "Win32_System_Memory",
+    "Win32_System_ProcessStatus",
+    "Win32_System_SystemServices",
+    "Win32_System_Threading",
+] }
+
+[lints]
+workspace = true
+
