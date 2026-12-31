@@ -2,7 +2,7 @@
 
 **First you get the money. Then you get the penthouse. Then you get the city.**
 
-Vice City. Heat, neon, and money that never sleeps. Jason Duval has a small house in the Keys, $20,000 in his pocket, and eyes for something a lot bigger.
+Vice City. Heat, neon, and money that never sleeps. Jason Duval has a trailer in the Keys, $20,000 in his pocket, and eyes for something a lot bigger.
 
 Up at the top of Pegassi Tower there's a penthouse. The doors are locked. Nobody up there knows his name.
 
@@ -16,8 +16,10 @@ No boss. No missions. No story calls. In this town you've got two things: your w
 
 ## THE EMPIRE
 - **THE TOWER:** the Pegassi penthouse is locked until you buy or rent it in VC Network. After that, the elevator, balcony, bed, shower and closet are all yours.
-- **THE HUSTLE:** VC Network 1.7.1 is included. Businesses, drug deals, contracts, casino, cars and homes, all from your phone.
-- **THE HIDEOUT:** Jason's Key Lento house is back, with his bed, closet, fridge and boat.
+- **THE HUSTLE:** VC Network 1.9.0 is included. Businesses, drug deals, contracts, casino, cars and homes, all from your phone or Jason's computer.
+- **THE HIDEOUT:** you start in a trailer in Key Lento. Jason's old house on the water costs $250,000. Buy it back, with his bed, closet, fridge and boat.
+- **THE HEAT:** speed traps, Highway Patrol backup and cops who keep up. Get busted and you pay.
+- **THE STORM:** hurricanes that flood the streets and put the lights out.
 - **THE FREEDOM:** the story stops after Honest Abe. No more story missions or story calls. Side calls still come in.
 - **THE GIRL:** Mandy is by your side on the pause page.
 - **THE COME-UP:** a ready save called "The World Is Yours" starts you with about $20,000. Your own saves aren't touched.
@@ -27,7 +29,7 @@ This is one man's rise. You play as Jason only, with no switching to Lucia.
 *A free roam mod for GTA VI story mode on PC, on the unofficial VODKA port. You need your own copy of the game, build 1.0.2.1. No game files are included.*
 
 ## GET IN THE GAME (VODKA)
-Get the zip from [Releases](../../releases). It has the mod, the save, [VC Network](https://github.com/boink821-ux/VCnetwork) 1.7.1 (the mod needs it) and ViceHook 0.31.0. The save is only in the zip, not in this repository.
+Get the zip from [Releases](../../releases). It has the mod, the save, [VC Network](https://github.com/boink821-ux/VCnetwork) 1.9.0 (the mod needs it) and ViceHook 0.31.0. The save is only in the zip, not in this repository.
 
 1. Close the game and unzip.
 2. Drag the `mods` folder into your VODKA folder, the one with `vodka.exe` in it.
@@ -36,7 +38,7 @@ Get the zip from [Releases](../../releases). It has the mod, the save, [VC Netwo
 
 Already use VC Network? Skip `pandamart.ini` to keep your settings. Save your own game in a normal slot first, because the game overwrites its autosave.
 
-**Your own saves after Honest Abe work too.** The penthouse the story gave you is locked there as well, until you buy or rent it.
+**Your own saves after Honest Abe work too.** There Jason has his Key Lento house back for free. The penthouse the story gave you is locked there as well, until you buy or rent it.
 
 **Updating:** drag the new `mods` folder over the old one. Never delete `data`, because your saves are in there.
 

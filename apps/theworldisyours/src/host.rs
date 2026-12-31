@@ -18,7 +18,7 @@ use windows_sys::core::{s, w};
 
 use crate::rules::{self, Act};
 
-/// The one game build whose handlers spot.rs and tower.rs name by their place.
+/// The one game build whose handlers street.rs and tower.rs name by their place.
 pub const BUILD: u32 = 0x6af7_83d4;
 
 /// What a native handler is given.
@@ -29,19 +29,6 @@ struct Context {
     argc: i32,
     reserved: u32,
 }
-
-/// Listened to: for the load-in (spot.rs).
-const CALLS: [(&str, u64); 5] = [
-    ("SET_ENTITY_COORDS_NO_OFFSET", 0x53e2_5c7a_dc65_ccae),
-    ("SET_ENTITY_COORDS", 0xf9f5_fd94_f97b_c258),
-    ("ATTACH_ENTITY_TO_ENTITY", 0x54f8_6920_9464_42c7),
-    ("RENDER_SCRIPT_CAMS", 0x1b6b_d1b0_ccd7_ee98),
-    ("SET_ENTITY_VISIBLE", 0x37b2_7ed0_e86b_4b03),
-];
-const ATTACH: usize = 2;
-const CAMS: usize = 3;
-const VISIBLE: usize = 4;
-static ORIGINAL: [AtomicUsize; CALLS.len()] = [const { AtomicUsize::new(0) }; CALLS.len()];
 
 /// Called by the mod itself, never changed.
 const OWN: [(&str, u64); 15] = [
@@ -104,55 +91,6 @@ pub fn log(line: &str) {
     {
         let _ = writeln!(f, "[{s:9.1}] {line}\r");
     }
-}
-
-fn original(i: usize, context: *mut Context) {
-    // SAFETY: the handler as it was (the detour's trampoline), set before the
-    // hook can be reached.
-    let f: extern "win64" fn(*mut Context) = unsafe { std::mem::transmute(ORIGINAL[i].load(Ordering::Acquire)) };
-    f(context);
-}
-
-extern "win64" fn moved<const I: usize>(context: *mut Context) {
-    // SAFETY: the title's own call context, live for this call.
-    let (args, argc) = unsafe { ((*context).args, (*context).argc) };
-    // SAFETY: as above.
-    let own = unsafe { crate::spot::moves(CALLS[I].0, I != ATTACH, args, argc) };
-    original(I, context);
-    if let Some(c) = own {
-        // SAFETY: the script's own cells, as it had them.
-        unsafe {
-            *args.add(2) = c[0];
-            *args.add(3) = c[1];
-        }
-    }
-}
-
-/// Calls on with `value` in cell `n`, which the script then has back.
-fn with_cell(i: usize, context: *mut Context, n: usize, value: u64) {
-    // SAFETY: the title's own call context, live for this call; `n` was checked against argc.
-    unsafe {
-        let at = (*context).args.add(n);
-        let was = *at;
-        *at = value;
-        original(i, context);
-        *at = was;
-    }
-}
-
-extern "win64" fn cams(context: *mut Context) {
-    // SAFETY: as above.
-    let stop = unsafe { !(*context).args.is_null() && (*context).argc > 0 && crate::spot::cameras(*(*context).args & 0xff != 0) };
-    if stop { with_cell(CAMS, context, 0, 0) } else { original(CAMS, context) }
-}
-
-extern "win64" fn visible(context: *mut Context) {
-    // SAFETY: as above.
-    let show = unsafe {
-        let a = (*context).args;
-        !a.is_null() && (*context).argc > 2 && crate::spot::hides([*a, *a.add(1)], *a.add(2) & 0xff != 0)
-    };
-    if show { with_cell(VISIBLE, context, 2, 1) } else { original(VISIBLE, context) }
 }
 
 /// Once a second: where he is.
@@ -224,6 +162,8 @@ struct House {
     lives: Option<bool>,
     /// How often the home was switched on since the load.
     homes: u32,
+    /// Looks since the home is on: the award comes some seconds after it.
+    home_for: u32,
     /// What was last written to the log of it.
     told: Option<(bool, bool, bool, bool)>,
 }
@@ -240,7 +180,7 @@ impl House {
         self.kenton = None;
         (self.near, self.since, self.unsure) = (false, 0, 0);
         self.boat = Default::default();
-        (self.lives, self.homes, self.told) = (None, 0, None);
+        (self.lives, self.homes, self.home_for, self.told) = (None, 0, 0, None);
     }
 
     /// Another save, one the mod leaves alone: no order of the mod's stays.
@@ -302,6 +242,7 @@ impl House {
             return;
         }
         let Some(p) = at else {
+            self.home_for = 0;
             if home() {
                 own(HOME_OFF, &[HOMES.as_ptr() as u64, 1, 1]);
             }
@@ -313,9 +254,12 @@ impl House {
             self.homes += 1;
             own(HOME_ON, &[HOMES.as_ptr() as u64, 1, 1]);
         }
+        self.home_for = if home() { self.home_for.saturating_add(1) } else { 0 };
         let awarded = rules::hash(rules::HOUSE_AWARDED);
         // Once a save, as each time could bring another deed: noted first.
-        if !has(awarded) && home() && mark_on(awarded) {
+        // Not in one go with the entry: that is when the game put him in front of the
+        // house (1.0.6, the tower).
+        if !has(awarded) && self.home_for > 8 && mark_on(awarded) {
             // SAFETY: on the script fiber, and `image` is only set for that build.
             match unsafe { crate::tower::award_jason(image, me, crate::house::AWARD) } {
                 Some(request) => log(&format!("HOUSE the story's award for the home asked for again: request {request:#x}")),
@@ -348,7 +292,8 @@ impl House {
         }
     }
 
-    fn step(&mut self, at: Option<[f32; 2]>) {
+    /// `his`: the house is his. Until then it is whole, but without his boat.
+    fn step(&mut self, at: Option<[f32; 2]>, his: bool) {
         if [PLACE_ORDER, PLACE_LEAVE, PLACE_IS].iter().any(|i| AT[*i].load(Ordering::Acquire) == 0) {
             return;
         }
@@ -371,16 +316,36 @@ impl House {
         if !std::mem::replace(&mut self.near, true) {
             for p in &crate::house::PARTS {
                 let id = p.id();
+                if id == crate::house::VEHICLES {
+                    continue;
+                }
                 let Some(way) = p.way(on(rules::KENTON_BACK) && has(rules::SCUBA)) else {
                     log(&format!("HOUSE {} ({id:08x}) is {:08x}, left alone", p.name, is(id)));
                     continue;
                 };
-                // The boat's place gets its way later (House::boat).
-                let first = if id == crate::house::VEHICLES { crate::house::before(way) } else { way };
-                log(&format!("HOUSE {} ({id:08x}) is {:08x}, ordered {first:08x}", p.name, is(id)));
-                Self::order(id, first);
+                log(&format!("HOUSE {} ({id:08x}) is {:08x}, ordered {way:08x}", p.name, is(id)));
+                Self::order(id, way);
                 self.ordered.push((id, way));
             }
+        }
+        let vehicles = self.ordered.iter().position(|o| o.0 == crate::house::VEHICLES);
+        match vehicles {
+            None if his => {
+                if let Some((id, way)) = crate::house::PARTS.iter().find(|p| p.id() == crate::house::VEHICLES).and_then(|p| Some((p.id(), p.way(on(rules::KENTON_BACK) && has(rules::SCUBA))?))) {
+                    // It gets its way later (House::boat).
+                    let first = crate::house::before(way);
+                    log(&format!("HOUSE his boat's place ({id:08x}) is {:08x}, ordered {first:08x}", is(id)));
+                    Self::order(id, first);
+                    self.ordered.push((id, way));
+                    self.boat = Default::default();
+                }
+            }
+            Some(i) if !his => {
+                let (place, _) = self.ordered.remove(i);
+                own(PLACE_LEAVE, &[u64::from(rules::hash(WHO)), u64::from(place), 1]);
+                log("HOUSE it isn't his: the order for his boat is taken back");
+            }
+            _ => {}
         }
         self.since += 1;
         if self.since == 8 {
@@ -653,8 +618,7 @@ fn join_vicehook(module: usize) -> Result<(), &'static str> {
         });
         let register: unsafe extern "C" fn(*mut c_void, extern "C" fn()) = std::mem::transmute(register);
         register(module as *mut c_void, script);
-        // A fiber of its own, beside the first: it looks each frame while a save loads.
-        register(module as *mut c_void, spot_script);
+        // A fiber of its own, beside the first.
         register(module as *mut c_void, solo_script);
     }
     Ok(())
@@ -672,23 +636,6 @@ extern "C" fn solo_script() {
         &|| v.flow().is_some_and(|f| f.busy == 0 && f.active_nodes > 0),
         &|| on(rules::MANDY_PAGE),
         &|title, body| v.hint(title, body),
-    )
-}
-
-/// Puts the player where the save was made (see spot.rs).
-extern "C" fn spot_script() {
-    let Some(v) = VICE.get() else { return };
-    crate::spot::script(
-        &v.natives,
-        &|| BASE.load(Ordering::Acquire),
-        // SAFETY: on the script fiber, as ViceHook asks.
-        &|ms| unsafe { (v.wait)(ms) },
-        &|| on(rules::SAVE_SPOT),
-        // The story stands still in a mission.
-        &|| v.flow().is_some_and(|f| f.running == 1 && f.ticking != 0),
-        &|| v.flow().is_some_and(|f| f.busy == 0 && f.active_nodes > 0),
-        &rests,
-        &|| has(rules::hash("FlowChapter1Complete")),
     )
 }
 
@@ -856,7 +803,7 @@ fn flow(run: unsafe extern "C" fn(*const u8, *mut u8, i32) -> i32, line: &str) -
 struct Calls {
     nodes: Vec<u32>,
     /// How often each was ended since the load.
-    times: [u32; rules::STEPS.len() + rules::TEXTS.len()],
+    times: [u32; rules::ENDINGS],
     told: bool,
     /// How often Kenton's text was said to have come since the load.
     texts: u32,
@@ -866,7 +813,7 @@ struct Calls {
 
 impl Calls {
     fn afresh(&mut self) {
-        (self.times, self.texts, self.held) = ([0; rules::STEPS.len() + rules::TEXTS.len()], 0, None);
+        (self.times, self.texts, self.held) = ([0; rules::ENDINGS], 0, None);
     }
 
     fn step(&mut self, v: &Vice, block: bool, kenton: bool) {
@@ -892,14 +839,13 @@ impl Calls {
         if !block {
             return;
         }
-        let steps = rules::STEPS.map(|c| (c, false)).into_iter().chain(rules::TEXTS.map(|t| (t, true)));
-        for (times, ((step, what), text)) in self.times.iter_mut().zip(steps) {
+        for (times, (step, what, end)) in self.times.iter_mut().zip(rules::endings()) {
             // One that comes back each time is not fought for ever.
             if *times >= 10 || !self.nodes[..n].contains(&step) {
                 continue;
             }
             *times += 1;
-            let (ok, said) = flow(run, &if text { rules::text_done(step) } else { rules::heard(step) });
+            let (ok, said) = flow(run, &end);
             log(&format!("CALLS {what} ({step:08X}) ended (time {times}): {ok}, {said}"));
             // One at a time: ending one can end its twin for the other lead.
             return;
@@ -1010,7 +956,7 @@ impl Keeper {
                 log(&format!("TOWER no deed: home entry off {off}"));
             }
             Act::Open => {
-                log(&format!("TOWER it is bought: home entry on {}", look.open()));
+                log(&format!("TOWER it is {}: home entry on {}", if look.seen.lent { "rented" } else { "bought" }, look.open()));
                 v.hint(rules::YOURS.0, rules::YOURS.1);
             }
             Act::Award => {
@@ -1026,16 +972,35 @@ impl Keeper {
                 if self.lends < 3 && mark_on(lent) {
                     self.lends += 1;
                     self.wait = 3;
-                    log(&format!("TOWER it is rented: home entry on {}, the story's award asked for, its deed is only lent: request {:#x}", look.open(), look.award()));
-                    if self.lends == 1 {
-                        v.hint(rules::YOURS.0, rules::YOURS.1);
+                    let bare = rules::hash(rules::BARE);
+                    if mark_on(bare) && vc(s!("vcn_lend_deed"), 0) == Some(1) {
+                        log(&format!("TOWER it is rented: VC Network is asked for a deed to lend, time {}", self.lends));
+                    } else {
+                        mark_off(bare);
+                        // An older VC Network: all in one, though the game then puts him before
+                        // Jason's house once.
+                        log(&format!("TOWER it is rented, VC Network has no deed to lend: home entry on {}, the story's award asked for: request {:#x}", look.open(), look.award()));
                     }
+                } else if self.lends < 4 {
+                    self.lends = 4;
+                    log("TOWER no deed came to lend");
                 }
+            }
+            Act::LentAward => {
+                // Once only, as for a bought one.
+                mark_off(rules::hash(rules::BARE));
+                (self.wait, self.lends) = (2, 0);
+                log(&format!("TOWER the lent home is open: the story's award asked for, for its unlock: request {:#x}", look.award()));
+            }
+            Act::Spare => {
+                look.take_some(1);
+                self.wait = 2;
+                log(&format!("TOWER the award brought a deed more: one asked away ({} found)", look.found()));
             }
             Act::Paid => {
                 let noted = mark_on(awarded) && mark_on(two);
                 if noted {
-                    mark_off(lent);
+                    [lent, rules::hash(rules::BARE)].into_iter().for_each(mark_off);
                 }
                 log(&format!("TOWER it was bought while it was rented: {noted}, lent now {}", has(lent)));
             }
@@ -1049,7 +1014,7 @@ impl Keeper {
             }
             Act::Ended => {
                 let off = look.shut();
-                [rules::hash(rules::LIVES_THERE), lent].into_iter().for_each(mark_off);
+                [rules::hash(rules::LIVES_THERE), lent, rules::hash(rules::BARE)].into_iter().for_each(mark_off);
                 log(&format!("TOWER the lent deed is gone: home entry off {off}"));
             }
             Act::Mark => log(&format!("TOWER {} given: {}", rules::LIVES_THERE, mark_on(rules::hash(rules::LIVES_THERE)))),
@@ -1065,7 +1030,7 @@ impl Keeper {
             return;
         }
         // Put there by the game, as at a switch to him: never moved while that still runs.
-        if crate::solo::switching(&v.natives) || before.is_none_or(|b| crate::spot::far(b, at) > 40.0) {
+        if crate::solo::switching(&v.natives) || before.is_none_or(|b| crate::street::far(b, at) > 40.0) {
             return;
         }
         // (Not for ever, should it not get him down.)
@@ -1077,7 +1042,7 @@ impl Keeper {
         }
         self.put_out += 1;
         // SAFETY: as above.
-        unsafe { crate::spot::send(&v.natives, image, &|ms| (v.wait)(ms), rules::STREET) };
+        unsafe { crate::street::send(&v.natives, image, &|ms| (v.wait)(ms), rules::STREET) };
         log(&format!("TOWER it is locked: he was on the way up or up there at {at:.0?} and stands on the street now"));
         v.hint(rules::LOCKED.0, rules::LOCKED.1);
     }
@@ -1100,6 +1065,16 @@ fn rents() -> Option<bool> {
     }
 }
 
+/// Whether Jason's house is his. None: not known yet. A new game has it for sale in VC
+/// Network; every other save, and a VC Network that doesn't sell it: his.
+fn jasons() -> Option<bool> {
+    match vc(s!("vcn_jasons_house"), 0) {
+        None | Some(1) => Some(true),
+        Some(0) => Some(false),
+        _ => None,
+    }
+}
+
 /// What one of VC Network's functions for other mods answers. None: it has none such.
 fn vc(name: windows_sys::core::PCSTR, key: u32) -> Option<i32> {
     // SAFETY: functions of VC Network's with this signature (one that takes nothing leaves
@@ -1118,7 +1093,7 @@ extern "C" fn script() {
     let Some(v) = VICE.get() else { return };
     let mut story = Story { list: rules::MISSIONS.iter().map(|m| (rules::guid(m.0), m.1, 0)).collect() };
     let mut world = crate::world::World::default();
-    let mut calls = Calls { nodes: vec![0; 8192], times: [0; rules::STEPS.len() + rules::TEXTS.len()], told: false, texts: 0, held: None };
+    let mut calls = Calls { nodes: vec![0; 8192], times: [0; rules::ENDINGS], told: false, texts: 0, held: None };
     let (mut was, mut ticks, mut free_for, mut away) = (None::<bool>, 0u32, 0u32, 0u32);
     let mut seconds = 0u32;
     let mut page = Page::default();
@@ -1126,6 +1101,7 @@ extern "C" fn script() {
     let mut house = House::default();
     let mut keeper = Keeper::default();
     let mut names = crate::world::Names::default();
+    let mut house_name = crate::world::HouseName::default();
     loop {
         // SAFETY: on the script fiber, as ViceHook asks.
         unsafe { (v.wait)(500) };
@@ -1167,6 +1143,9 @@ extern "C" fn script() {
         if let Some(t) = &v.text {
             world.words(t, now && on(rules::SHOW_MISSION));
             names.words(t, now && on(rules::ONLY_JASON) && on(rules::MANDY_PAGE) && crate::watch::ready());
+            if now && jasons().is_some() {
+                house_name.words(t);
+            }
         }
         if f.running == 1
             && f.ticking != 0
@@ -1181,7 +1160,7 @@ extern "C" fn script() {
             seconds = seconds.wrapping_add(1);
             if seconds % 2 == 0 {
                 look.step(v);
-                house.step(None);
+                house.step(None, true);
             }
             continue;
         }
@@ -1203,12 +1182,15 @@ extern "C" fn script() {
         }
         if ticks % 2 == 0 {
             look.step(v);
-            house.step(look.at.map(|p| [p[0], p[1]]).filter(|_| on(rules::JASONS_HOUSE) && free_for > 10));
+            let his = jasons();
+            if his.is_some() {
+                house.step(look.at.map(|p| [p[0], p[1]]).filter(|_| on(rules::JASONS_HOUSE) && free_for > 10), his == Some(true));
+            }
             if let Some(at) = look.at.map(|p| [p[0], p[1]]).filter(|_| house.near && free_for > 20) {
                 house.boat(image, look.me, at);
             }
-            if let Some(at) = look.at.filter(|_| free_for > 10) {
-                let wanted = on(rules::JASONS_HOUSE) && on(rules::LIVE_THERE);
+            if let Some(at) = look.at.filter(|_| free_for > 10 && his.is_some()) {
+                let wanted = on(rules::JASONS_HOUSE) && on(rules::LIVE_THERE) && his == Some(true);
                 house.live(wanted.then_some([at[0], at[1]]), on(rules::HOUSE_OLD_WAY), image, look.me);
             }
             // The text gets a minute to come by itself.
@@ -1255,29 +1237,15 @@ fn install(base: usize) -> Result<(), String> {
     let bytes = module_path(base).and_then(|p| std::fs::read(p).ok());
     let file = bytes.as_deref().and_then(|b| modsig::Image::from_file(b).ok()).filter(|i| i.timestamp == mapped.timestamp && i.size_of_image == mapped.size_of_image);
     let image = file.as_ref().unwrap_or(&mapped);
-    let entries: Vec<Entry> = CALLS.iter().chain(&OWN).enumerate().map(|(i, c)| Entry { name: c.0, legacy: i as u32, group: "", kind: Kind::Native, how: How::Native(c.1) }).collect();
+    let entries: Vec<Entry> = OWN.iter().enumerate().map(|(i, c)| Entry { name: c.0, legacy: i as u32, group: "", kind: Kind::Native, how: How::Native(c.1) }).collect();
     let report = modsig::resolve(image, &entries);
-    let (listen, ask) = report.entries.split_at(CALLS.len());
-    for (r, at) in ask.iter().zip(&AT) {
+    for (r, at) in report.entries.iter().zip(&AT) {
         match &r.result {
             Ok(rva) => at.store(base + *rva as usize, Ordering::Release),
             // Without this one the Story page is only opened, not looked at.
             Err(m) if r.entry.name == "TASK_IS_OPEN" || r.entry.name.starts_with("HOME_") || r.entry.name.starts_with("PLACE_") || r.entry.name.starts_with("MARK_") || matches!(r.entry.name, "RIDING") => log(&format!("{}: {m}", r.entry.name)),
             Err(m) => return Err(format!("{}: {m}", r.entry.name)),
         }
-    }
-    let hooks: [extern "win64" fn(*mut Context); CALLS.len()] = [moved::<0>, moved::<1>, moved::<ATTACH>, cams, visible];
-    for (i, r) in listen.iter().enumerate() {
-        let said = match &r.result {
-            Ok(rva) => {
-                let at = base + *rva as usize;
-                // SAFETY: a native handler's start; the hook has its signature. Behind
-                // Chapter 1 Forever's or VC Network's own hook, each calls on.
-                unsafe { larp_loader::detour_found(at, at + 0x60, hooks[i] as usize, &ORIGINAL[i]) }.map_or_else(|e| format!("not listened to: {e:?}"), |()| format!("listening at game+{rva:#x}"))
-            }
-            Err(m) => m.to_string(),
-        };
-        log(&format!("{}: {said}", CALLS[i].0));
     }
     crate::watch::install(base);
     BASE.store(base, Ordering::Release);
@@ -1305,9 +1273,8 @@ static ABOUT_SAVE: Mutex<Option<(&str, &str)>> = Mutex::new(None);
 /// Puts the save that comes with the mod among the player's (addsave.rs). Before the game
 /// is there, so before it asks which saves there are. On the very first start of the game
 /// itself the folder is made only as the game opens its saves, which can take minutes: it
-/// is looked for that long, and `looked` told after the first seconds, so that the rest of
-/// the mod doesn't wait for it.
-fn ready_save(dll: &Path, looked: std::sync::mpsc::Sender<()>) {
+/// is looked for that long.
+fn ready_save(dll: &Path) {
     let Ok(file) = std::fs::read(dll.with_extension("save")) else {
         log("SAVE no TheWorldIsYours.save beside the mod: none to add");
         return;
@@ -1322,29 +1289,21 @@ fn ready_save(dll: &Path, looked: std::sync::mpsc::Sender<()>) {
     };
     let mut progress = vec![data.join("phonemod-saves"), data.join("7952987A").join("larp-mod")];
     progress.extend(dll.parent().map(|p| p.join("phonemod-saves")));
-    let mut looked = Some(looked);
+    let mut told = false;
     let done = loop {
         let done = crate::addsave::add(&data, &progress, &pack);
         let since = STARTED.get_or_init(Instant::now).elapsed();
         if done != crate::addsave::Done::NoFolder || since > Duration::from_secs(3600) {
             break done;
         }
-        if since > Duration::from_secs(15) && looked.take().is_some() {
+        if since > Duration::from_secs(15) && !std::mem::replace(&mut told, true) {
             log("SAVE there is no folder of saves yet: looked for until the game makes it");
         }
         std::thread::sleep(Duration::from_millis(250));
     };
     log(&format!("SAVE in {}: {done:?}", data.display()));
     let tell = match done {
-        // (Later the list of places is in use. This save does without: the game starts him
-        // close to its place by itself.)
-        crate::addsave::Done::Added(..) if looked.is_none() => rules::SAVE_ADDED,
-        crate::addsave::Done::Added(_, spot) => {
-            let at = dll.with_file_name("TheWorldIsYours.spots.txt");
-            let old = std::fs::read_to_string(&at).unwrap_or_default();
-            let _ = std::fs::write(at, old + &spot);
-            rules::SAVE_ADDED
-        }
+        crate::addsave::Done::Added(_) => rules::SAVE_ADDED,
         crate::addsave::Done::Full => rules::NO_SLOT,
         _ => return,
     };
@@ -1376,12 +1335,10 @@ fn run(module: usize) {
     let ini = dll.with_extension("ini");
     settings(&ini);
     log(&format!("settings {:09b}", ON.load(Ordering::Relaxed)));
-    let adding = (on(rules::ALL) && on(rules::READY_SAVE)).then(|| {
+    if on(rules::ALL) && on(rules::READY_SAVE) {
         let dll = dll.clone();
-        let (tell, told) = std::sync::mpsc::channel();
-        std::thread::spawn(move || ready_save(&dll, tell));
-        told
-    });
+        std::thread::spawn(move || ready_save(&dll));
+    }
     let base = loop {
         if let Some(b) = crate::title::find() {
             break b;
@@ -1399,7 +1356,7 @@ fn run(module: usize) {
     }
     // No code is patched for this one, and it has to be there before the first load.
     if let Err(e) = crate::saves::install(base) {
-        log(&format!("SPOT which save is loaded is told by the clock only: {e}"));
+        log(&format!("NAMES the load menu keeps the game's names: {e}"));
     }
     // A patch stops the game's other threads for a moment. VC Network patches in
     // the first seconds and as the world begins, Chapter 1 Forever at 12 seconds,
@@ -1439,12 +1396,9 @@ fn run(module: usize) {
         log(&format!("off: {e}"));
         return;
     }
-    // It writes a line in the list of places that is read here.
-    if let Some(told) = adding {
-        // Nothing is sent: it ends as the other side is let go.
-        let _ = told.recv();
-    }
-    crate::spot::follow(&dll);
+    // The list of places of 1.0.4 and before: nothing reads it any more.
+    let _ = std::fs::remove_file(dll.with_file_name("TheWorldIsYours.spots.txt"));
+    crate::folders::follow(&dll);
     if let Err(e) = join_vicehook(module) {
         log(&format!("off: {e}"));
         return;

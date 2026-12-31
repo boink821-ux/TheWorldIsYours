@@ -32,8 +32,6 @@ pub struct Ready {
 
 /// The file beside the mod: the save's two parts, and what differs in each slot.
 pub struct Pack {
-    /// Where he stands in it: "clock 1 x y z heading".
-    pub spot: String,
     parts: [Vec<u8>; 2],
     slots: Vec<(u32, [Vec<(u32, u8)>; 2], [u64; 2])>,
 }
@@ -68,7 +66,8 @@ impl Pack {
         if b.take(8)? != MAGIC {
             return None;
         }
-        let spot = String::from_utf8(b.long()?.to_vec()).ok()?;
+        // Where he stands in it: not used any more.
+        b.long()?;
         let parts = [b.long()?.to_vec(), b.long()?.to_vec()];
         let mut slots = Vec::new();
         for _ in 0..b.u32()? {
@@ -85,7 +84,7 @@ impl Pack {
             }
             slots.push((slot, own, [b.u64()?, b.u64()?]));
         }
-        b.0.is_empty().then_some(Pack { spot, parts, slots })
+        b.0.is_empty().then_some(Pack { parts, slots })
     }
 
     pub fn slots(&self) -> Vec<u32> {
@@ -130,7 +129,7 @@ fn folder(slot: u32) -> String {
 #[derive(Debug, PartialEq)]
 pub enum Done {
     /// It was put in this slot now; the words for where he stands in it.
-    Added(u32, String),
+    Added(u32),
     /// It was put there on an earlier start.
     Before,
     /// Every slot has something in it.
@@ -229,8 +228,19 @@ fn try_add(data: &Path, progress: &[PathBuf], pack: &Pack) -> Result<Done, Strin
     }
     // If only this fails the next start sees the save there, and writes it then.
     let _ = done(slot);
-    let head: Vec<&str> = pack.spot.split_whitespace().take(6).collect();
-    Ok(Done::Added(slot, format!("{} {slot} {}\n", head.join(" "), WHEN * 1000)))
+    // How he starts, for VC Network. Without it he starts as before 1.0.7: in front of
+    // Jason's house, which is his. The slot has nothing of its yet (`taken`).
+    if let Some(dir) = progress.iter().find(|p| p.is_dir()).or(progress.first()) {
+        let _ = state(dir, slot);
+    }
+    Ok(Done::Added(slot))
+}
+
+fn state(dir: &Path, slot: u32) -> std::io::Result<()> {
+    use std::io::Write;
+    std::fs::create_dir_all(dir)?;
+    let name = name(slot);
+    std::fs::File::create_new(dir.join(format!("state-{name}.txt")))?.write_all(crate::rules::start_state(&name).as_bytes())
 }
 
 fn write(dir: &Path, ready: &Ready) -> std::io::Result<()> {
@@ -361,8 +371,9 @@ mod tests {
         put(r.join("SARC0002~aa/v7/0"));
         put(r.join("SARC0015~aa/v7/0"));
         let before = h.all();
-        let Done::Added(1, spot) = h.add() else { panic!() };
-        assert_eq!(crate::spot::read(&spot)[0].slot, 1);
+        assert_eq!(h.add(), Done::Added(1));
+        let state = std::fs::read_to_string(h.0.join("phonemod-saves/state-SARC0001.txt")).unwrap();
+        assert!(state.starts_with("larp-mod-state 3\ncontainer SARC0001 version 1\n") && state.contains("\ntwiy start\n"));
         assert!(before.iter().all(|f| h.all().contains(f)));
         let v1 = r.join(folder(1)).join("v1");
         assert_eq!(std::fs::read(v1.join("0")).unwrap()[7], 101);
@@ -380,7 +391,7 @@ mod tests {
     fn never_a_second_one() {
         let h = Home::new("second");
         let r = h.root();
-        assert!(matches!(h.add(), Done::Added(2, _)));
+        assert!(matches!(h.add(), Done::Added(2)));
         // Many starts, and saves of the player's own over it.
         put(r.join(folder(2)).join("v2/0"));
         for _ in 0..20 {
@@ -409,7 +420,7 @@ mod tests {
         put(h.0.join("7952987A/saves/0010/user/SARC0003~aa/v1/0"));
         assert!(matches!(h.add(), Done::Not(_)));
         std::fs::remove_dir_all(h.0.join("7952987A/saves/0010")).unwrap();
-        assert!(matches!(h.add(), Done::Added(1, _)));
+        assert!(matches!(h.add(), Done::Added(1)));
     }
 
     #[test]
@@ -420,7 +431,7 @@ mod tests {
         // Before the move: a stage that isn't whole, and the note.
         put(h.0.join("7952987A").join(STAGE).join("v1/0"));
         std::fs::write(&note, "adding 2\r\n").unwrap();
-        assert!(matches!(h.add(), Done::Added(2, _)));
+        assert!(matches!(h.add(), Done::Added(2)));
         // After it: the save is there, the note isn't done.
         std::fs::write(&note, "adding 2\r\n").unwrap();
         let v1 = r.join(folder(2)).join("v1/0");

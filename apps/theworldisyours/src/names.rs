@@ -14,7 +14,7 @@ use std::sync::Mutex;
 use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 
 use crate::rules::TITLE;
-use crate::spot::slot_of;
+use crate::folders::slot_of;
 
 const LIST: &str = "TheWorldIsYours names.txt";
 /// The second part's length and the kind it says it is.
@@ -157,7 +157,7 @@ pub fn open(data: &Path) {
 /// The story rests in the save that is played, or no longer.
 pub fn rests(now: bool) {
     if now != (SINCE.load(Ordering::Acquire) != 0) {
-        SINCE.store(if now { crate::spot::ms(std::time::SystemTime::now()) / 1000 } else { 0 }, Ordering::Release);
+        SINCE.store(if now { crate::folders::ms(std::time::SystemTime::now()) / 1000 } else { 0 }, Ordering::Release);
     }
 }
 
@@ -190,7 +190,7 @@ pub fn shown(slot: u32, part: &mut [u8]) {
     let name = b.name(slot);
     drop(b);
     rename(part, &name);
-    if TOLD.fetch_add(1, Ordering::Relaxed) < 20 {
+    if TOLD.fetch_add(1, Ordering::Relaxed) < 4 {
         log(&format!("NAMES save {slot} is shown as {name:?}"));
     }
 }
@@ -217,7 +217,10 @@ pub fn written(roots: &[PathBuf], slot: u32) -> bool {
             if b.ours(slot, &part, since).1 {
                 let done = b.write();
                 drop(b);
-                log(&format!("NAMES save {slot} was made with the mod: noted {done}"));
+                static SAID: AtomicU32 = AtomicU32::new(0);
+                if !done || SAID.fetch_add(1, Ordering::Relaxed) < 3 {
+                    log(&format!("NAMES save {slot} was made with the mod: noted {done}"));
+                }
             }
         }
     }

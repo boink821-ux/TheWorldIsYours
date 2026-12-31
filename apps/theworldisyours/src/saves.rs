@@ -1,5 +1,5 @@
-//! Which save the game read last. The game reaches its saves through a table of
-//! methods; four of them are looked at on their way (as VC Network does in
+//! The names of the saves in the load menu. The game reaches its saves through a table of
+//! methods; three of them are looked at on their way (as VC Network does in
 //! xgamesave.rs, and both can be in the table). Each call goes on with what it came
 //! with. Only in the answer for the load menu's list a save's name is changed (names.rs).
 
@@ -19,8 +19,6 @@ const LOAD_BYTES: usize = 64 << 10;
 const LIST: usize = 14;
 const CREATE_CONTAINER: usize = 16;
 const READ_BLOBS: usize = 20;
-const READ_ASYNC: usize = 21;
-const READ_RESULT: usize = 22;
 
 /// One part of a save as the system gives it (XGameSaveBlob).
 #[repr(C)]
@@ -35,32 +33,14 @@ struct Guid(u32, u16, u16, [u8; 8]);
 const PROVIDER: Guid = Guid(0x704c_3f58, 0xe629, 0x4cc2, [0xb1, 0x97, 0x30, 0x51, 0x1b, 0x99, 0x6f, 0xe2]);
 const IID: Guid = Guid(0x1bff_f3af, 0xf14a, 0x40a3, [0x8e, 0x35, 0x9a, 0xda, 0x90, 0x65, 0x93, 0xf9]);
 
-static ORIGINALS: [AtomicUsize; 23] = [const { AtomicUsize::new(0) }; 23];
-/// Container handle -> its save; read under way -> its container.
-static NAMES: Mutex<Option<(HashMap<usize, u32>, HashMap<usize, usize>)>> = Mutex::new(None);
+static ORIGINALS: [AtomicUsize; 21] = [const { AtomicUsize::new(0) }; 21];
+/// Container handle -> its save.
+static NAMES: Mutex<Option<HashMap<usize, u32>>> = Mutex::new(None);
 static LISTS: AtomicU32 = AtomicU32::new(0);
-static LOADS: AtomicU32 = AtomicU32::new(0);
-static LAST: AtomicU32 = AtomicU32::new(crate::spot::NO_SLOT);
 
-/// How many saves were read, and which was the last.
-pub fn last() -> (u32, u32) {
-    let n = LOADS.load(Ordering::Acquire);
-    (n, LAST.load(Ordering::Acquire))
-}
-
-fn names<T>(f: impl FnOnce(&mut HashMap<usize, u32>, &mut HashMap<usize, usize>) -> T) -> T {
+fn names<T>(f: impl FnOnce(&mut HashMap<usize, u32>) -> T) -> T {
     let mut g = NAMES.lock().unwrap_or_else(|e| e.into_inner());
-    let (a, b) = g.get_or_insert_default();
-    f(a, b)
-}
-
-fn read_whole(container: usize, size: usize) {
-    if size >= LOAD_BYTES
-        && let Some(slot) = names(|c, _| c.get(&container).copied())
-    {
-        LAST.store(slot, Ordering::Release);
-        LOADS.fetch_add(1, Ordering::AcqRel);
-    }
+    f(g.get_or_insert_default())
 }
 
 /// Puts `to` in the slot at `at`; the old value. Other mods write to the same table in
@@ -118,8 +98,6 @@ pub fn install(base: usize) -> Result<(), String> {
             (LIST, list as *const () as usize),
             (CREATE_CONTAINER, create_container as *const () as usize),
             (READ_BLOBS, read_blobs as *const () as usize),
-            (READ_ASYNC, read_async as *const () as usize),
-            (READ_RESULT, read_result as *const () as usize),
         ] {
             let at = table.add(slot);
             if !title::readable(at as usize, 8) {
@@ -142,7 +120,7 @@ fn original(slot: usize) -> usize {
 unsafe extern "win64" fn list(this: *mut c_void, provider: *mut c_void, context: *mut c_void, each: *mut c_void) -> i32 {
     type F = unsafe extern "win64" fn(*mut c_void, *mut c_void, *mut c_void, *mut c_void) -> i32;
     let n = LISTS.fetch_add(1, Ordering::Relaxed);
-    if n < 20 {
+    if n < 4 {
         crate::host::log(&format!("SAVE the game asks which saves there are, time {}", n + 1));
     }
     // SAFETY: the method that was there.
@@ -155,9 +133,9 @@ unsafe extern "win64" fn create_container(this: *mut c_void, provider: *mut c_vo
     let hr = unsafe { std::mem::transmute::<usize, F>(original(CREATE_CONTAINER))(this, provider, name, out) };
     if hr >= 0 && !out.is_null() && !name.is_null() {
         // SAFETY: the game's name ends in NUL; the handle was just written.
-        let (slot, handle) = unsafe { (crate::spot::slot_of(&CStr::from_ptr(name).to_string_lossy()), *out as usize) };
+        let (slot, handle) = unsafe { (crate::folders::slot_of(&CStr::from_ptr(name).to_string_lossy()), *out as usize) };
         // A handle is used again for another container: the old name goes.
-        names(|c, _| c.insert(handle, slot));
+        names(|c| c.insert(handle, slot));
     }
     hr
 }
@@ -167,7 +145,6 @@ unsafe extern "win64" fn read_blobs(this: *mut c_void, container: *mut c_void, b
     // SAFETY: the method that was there.
     let hr = unsafe { std::mem::transmute::<usize, F>(original(READ_BLOBS))(this, container, blobs, count, size, out) };
     if hr >= 0 {
-        read_whole(container as usize, size);
         // One part asked for, and a small one: a row of the menu's list.
         // SAFETY: the method went well, so `out` holds the `count` parts it tells of, in `size` bytes.
         unsafe {
@@ -179,31 +156,11 @@ unsafe extern "win64" fn read_blobs(this: *mut c_void, container: *mut c_void, b
                 && let part = out.cast::<Part>().read_unaligned()
                 && part.size as usize == crate::names::PART
                 && (part.data as usize).checked_sub(out as usize).is_some_and(|at| at >= size_of::<Part>() && at + crate::names::PART <= size)
-                && let Some(slot) = names(|c, _| c.get(&(container as usize)).copied())
+                && let Some(slot) = names(|c| c.get(&(container as usize)).copied())
             {
                 crate::names::shown(slot, std::slice::from_raw_parts_mut(part.data, crate::names::PART));
             }
         }
-    }
-    hr
-}
-
-unsafe extern "win64" fn read_async(this: *mut c_void, container: *mut c_void, blobs: *const *const c_char, count: u32, block: *mut c_void) -> i32 {
-    type F = unsafe extern "win64" fn(*mut c_void, *mut c_void, *const *const c_char, u32, *mut c_void) -> i32;
-    names(|_, r| r.insert(block as usize, container as usize));
-    // SAFETY: the method that was there.
-    unsafe { std::mem::transmute::<usize, F>(original(READ_ASYNC))(this, container, blobs, count, block) }
-}
-
-unsafe extern "win64" fn read_result(this: *mut c_void, block: *mut c_void, size: usize, out: *mut u8, count: *mut u32) -> i32 {
-    type F = unsafe extern "win64" fn(*mut c_void, *mut c_void, usize, *mut u8, *mut u32) -> i32;
-    // SAFETY: the method that was there.
-    let hr = unsafe { std::mem::transmute::<usize, F>(original(READ_RESULT))(this, block, size, out, count) };
-    let container = names(|_, r| r.remove(&(block as usize)));
-    if hr >= 0
-        && let Some(c) = container
-    {
-        read_whole(c, size);
     }
     hr
 }
@@ -242,7 +199,7 @@ mod tests {
     #[test]
     fn a_row_gets_its_name() {
         ORIGINALS[READ_BLOBS].store(answers as *const () as usize, Ordering::Release);
-        names(|c, _| (c.insert(70, 7), c.insert(150, 15)));
+        names(|c| (c.insert(70, 7), c.insert(150, 15)));
         let real = crate::names::made_like("Honest Abe", 0x85ec_6400, 77, u32::MAX);
         MADE.lock().unwrap().clone_from(&real);
         // Not in a game this mod is on in: as it is.

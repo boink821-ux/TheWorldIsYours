@@ -82,3 +82,45 @@ impl Names {
         (self.on, self.tries) = (true, 0);
     }
 }
+
+/// Jason's house on the game's own map page by its name in VC Network, "Keys Beach
+/// House" (the owner, 2026-12-31). Which label the page takes isn't known: those that can
+/// be it are looked at, and only the one that has the words is given others.
+#[derive(Default)]
+pub struct HouseName {
+    looks: u32,
+    done: [bool; 2],
+}
+
+const HOUSE: [(&str, &str); 2] = [
+    ("jason's house", "Keys Beach House"),
+    ("small house on loan from brian in return for helping with his business.", "Small house on the water in Key Lento, with a dock out back."),
+];
+
+fn house_labels() -> Vec<u32> {
+    let names = ["property_jason_safehouse", "jason_safehouse", "jasonsafehouse", "jasons_safehouse", "keys_safehouse", "keys_safehouse_new", "safehouse_keys", "jasons_house", "jason_house", "blip_safehouse_jason", "blip_jason_safehouse", "blip_safehouse_keys", "blip_keys_safehouse", "blip_jasons_house", "safehouse_jason", "estate_jason_safehouse", "world_blip_jason_safehouse"];
+    let ends = ["", "_desc", "_description", "_name", "_label", "_title", "_body", "_subtitle"];
+    let bases = names.iter().map(|n| crate::rules::hash(n)).chain([crate::house::ESTATE, 0x504d_4811]);
+    bases.flat_map(|b| ends.map(|e| if e.is_empty() { b } else { longer(b, e) })).collect()
+}
+
+impl HouseName {
+    /// Twice a second; looks every ten seconds until both are found, for ten minutes of
+    /// play at most.
+    pub fn words(&mut self, t: &Text) {
+        self.looks += 1;
+        if self.done == [true; 2] || self.looks % 20 != 1 || self.looks > 1200 {
+            return;
+        }
+        for label in house_labels() {
+            let Some(old) = t.get(label) else { continue };
+            let plain = old.replace('\u{2019}', "'").to_lowercase();
+            if let Some(i) = HOUSE.iter().position(|w| w.0 == plain.trim()) {
+                self.done[i] = true;
+                log(&format!("HOUSE {label:08x} {old:?}: now {:?}, {}", HOUSE[i].1, t.set(label, HOUSE[i].1)));
+            } else if self.looks == 1 && !old.is_empty() {
+                log(&format!("HOUSE {label:08x} is {old:?}, left alone"));
+            }
+        }
+    }
+}

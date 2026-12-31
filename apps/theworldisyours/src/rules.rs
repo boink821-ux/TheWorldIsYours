@@ -78,7 +78,7 @@ pub const ABOUT: &str = "Live your life in Leonida, stress free. No rush, no end
 /// The story's calls from Giorgio Gallo and Abe Gonzales after Honest Abe, as its
 /// steps. Each call has a step for Jason and one for Lucia; who calls is in the
 /// step itself: joaat("giorgio"), joaat("abe_gonzales").
-pub const STEPS: [(u32, &str); 25] = [
+pub const STEPS: [(u32, &str); 32] = [
     (0x6ec5_53f7, "Giorgio's call"),
     (0x7e59_76fb, "Giorgio's call"),
     (0x500e_95e5, "Giorgio's call"),
@@ -107,6 +107,28 @@ pub const STEPS: [(u32, &str); 25] = [
     (0x0ef9_ede4, "the leads' talk"),
     (0xa063_ebf4, "the leads' talk"),
     (0x93ea_b961, "the leads' talk"),
+    // Comes about a minute after a picture from an unknown number: joaat("andrea").
+    (0x8be2_8736, "Andrea's call"),
+    (0x659e_d205, "Andrea's call"),
+    (0xf40e_2609, "the talk after Andrea's call"),
+    (0x7aaf_abc5, "the talk about the picture"),
+    (0x85bd_64c1, "the talk about the picture"),
+    (0x57d9_0dc1, "the talk after an unknown number's text"),
+    (0xfcb9_2571, "the talk after an unknown number's text"),
+];
+
+/// The unknown number's texts and the waits between them, which lead to Andrea's call.
+/// Each is ended with an output it has no line from, so that nothing follows: only
+/// this chain hangs on them, down to a post of the Real Dimez. (`received` on a text
+/// would start the next wait.)
+pub const QUIET: [(u32, &str, &str); 7] = [
+    (0xe2c7_f5ac, "the wait before an unknown number's text", "received"),
+    (0x4bf5_dd3b, "an unknown number's text", "continue"),
+    (0xa76d_8a5f, "the wait before an unknown number's picture", "received"),
+    (0x9c85_35aa, "the wait before Andrea's call", "received"),
+    (0x40de_dde9, "the wait before an unknown number's text", "received"),
+    (0xd3b7_b460, "an unknown number's text", "continue"),
+    (0xe9f7_8c1a, "the wait after an unknown number's text", "received"),
 ];
 
 /// The story's texts after Honest Abe that wait to be sent, as its steps. (Read in a
@@ -140,6 +162,16 @@ pub fn heard(step: u32) -> String {
     format!("post {step:08X} 0x{:08X} 0", hash("continue"))
 }
 
+/// Every step to end, what it is, and the command that ends it.
+pub fn endings() -> impl Iterator<Item = (u32, &'static str, String)> {
+    let calls = STEPS.iter().map(|&(step, what)| (step, what, heard(step)));
+    let texts = TEXTS.iter().map(|&(step, what)| (step, what, text_done(step)));
+    let quiet = QUIET.iter().map(|&(step, what, output)| (step, what, format!("post {step:08X} 0x{:08X} 0", hash(output))));
+    calls.chain(texts).chain(quiet)
+}
+/// How many `endings` gives.
+pub const ENDINGS: usize = STEPS.len() + TEXTS.len() + QUIET.len();
+
 /// A GUID's 32 digits as the two numbers the game's calls take.
 pub fn guid(t: &str) -> [u64; 2] {
     let half = |t: &str| u64::from_str_radix(t, 16).map(u64::swap_bytes).unwrap_or(0);
@@ -166,6 +198,9 @@ pub const TWO_DEEDS: &str = "TheWorldIsYoursTowerTwoDeeds";
 /// The deed there is only lent, while he rents the tower in VC Network, which goes by
 /// this mark: such a deed is not owned and can't be sold.
 pub const LENT: &str = "TheWorldIsYoursTowerLent";
+/// That deed came as a bought one does, without the story's award, which is still to be
+/// asked for.
+pub const BARE: &str = "TheWorldIsYoursTowerLentBare";
 /// The award for Jason's house was asked for again: its unlock went when it burned.
 pub const HOUSE_AWARDED: &str = "TheWorldIsYoursHouseAwarded";
 /// The mark FlowChapter1 in this save is the mod's (house.rs), not the story's.
@@ -190,6 +225,8 @@ pub struct Tower {
     pub away: bool,
     /// The deed is the mod's, for the time he rents it.
     pub lent: bool,
+    /// It came without the award.
+    pub bare: bool,
     /// Whether he rents it. None: VC Network doesn't tell, or doesn't know lent deeds.
     pub rented: Option<bool>,
 }
@@ -215,8 +252,13 @@ pub enum Act {
     Sold,
     /// The mark the game has with a home of theirs.
     Mark,
-    /// It is rented: entry on, and the award for its unlock, with a deed that is lent.
+    /// It is rented: a deed for him, which is lent.
     Lend,
+    /// Then, with the home entry on, the award for its unlock, as for a bought one. All
+    /// in one go the game put him before Jason's house (2026-12-30).
+    LentAward,
+    /// The award brought another deed: that goes.
+    Spare,
     /// It was bought while it was rented: the lent deed is the award's second one now.
     Paid,
     /// The rent is over: entry off and the lent deed taken.
@@ -237,6 +279,8 @@ pub fn tower(t: Tower) -> Act {
         Tower { taken: false, home: true, .. } => if t.away { Act::Shut } else { Act::Rest },
         // Taken, or bought in a save where the mark was lost: first the mark.
         Tower { taken: false, .. } => Act::Note,
+        // (VC Network sells a renter the lent one: two are never a bought one's sign.)
+        Tower { lent: true, deeds: 2.., rented: Some(true), .. } => Act::Spare,
         // One of two is the award's, also if VC Network took the mark off at the sale.
         Tower { lent: true, deeds: 2.., .. } | Tower { awarded: false, deeds: 2.., .. } => Act::Paid,
         // Not known if he still rents it: nothing changes, and it is not a bought one.
@@ -248,7 +292,7 @@ pub fn tower(t: Tower) -> Act {
             _ => Act::Back,
         },
         Tower { rented: Some(true), deeds: 0, .. } => Act::Lend,
-        Tower { lent: true, .. } => if !t.home { Act::Open } else if !t.mark { Act::Mark } else { Act::Rest },
+        Tower { lent: true, .. } => if !t.home { Act::Open } else if t.bare { Act::LentAward } else if !t.mark { Act::Mark } else { Act::Rest },
         Tower { deeds: 0, .. } => if t.home || t.mark || t.awarded || t.two { if t.away { Act::Shut } else { Act::Rest } } else { Act::Rest },
         Tower { two: true, deeds: 1, .. } => match t {
             Tower { away: false, .. } => Act::Rest,
@@ -289,40 +333,46 @@ pub const LOCKED: (&str, &str) = ("Pegassi Residences", "The penthouse is locked
 pub const CARS: (&str, &str) = ("Pegassi Residences", "Move your cars out of the tower's garage. Then the penthouse is locked until you buy or rent it.");
 pub const YOURS: (&str, &str) = ("Pegassi Residences", "The penthouse is yours. If a door or the elevator doesn't work yet, drive a few blocks away and come back.");
 
-pub const SAVE_ADDED: (&str, &str) = ("The World Is Yours", "A save to start with is ready: \"The World Is Yours\". Open the pause menu and load it.");
+pub const SAVE_ADDED: (&str, &str) = ("The World Is Yours", "A save to start with is ready: \"The World Is Yours\". Open the pause menu and load it. You start in the trailer in Key Lento.");
 pub const NO_SLOT: (&str, &str) = ("The World Is Yours", "There is no empty save slot for the save that comes with this mod. Delete a save you don't need, then start the game again.");
 
 /// In a save that was made as Lucia the wheel still opens, for this one switch.
 pub const TO_JASON: (&str, &str) = ("The World Is Yours", "This mod is for Jason only. Switch to Jason to go on: you can't switch back.");
 
+/// What VC Network finds for the ready save in the slot (its `phonemod-saves\state-..txt`):
+/// Donnie's trailer is his, Jason's house is for sale (`twiy start`, VC Network dev323),
+/// and he last slept in the trailer's bed, so that a load starts him by it. He stood
+/// there in a game of the owner's (2026-12-30); he looks into the room.
+pub fn start_state(save: &str) -> String {
+    format!("larp-mod-state 3\ncontainer {save} version 1\nfrom -\ncash -\nh 3bbf01dd\ntrailer seen\ntwiy start\nslept 3bbf01dd -2679.320 -6052.010 4.090 1.344 then 0\n")
+}
+
 pub const ALL: u32 = 1;
 pub const HIDE_STORY: u32 = 1 << 1;
 pub const LOCK_TOWER: u32 = 1 << 2;
 pub const SHOW_MISSION: u32 = 1 << 3;
-pub const SAVE_SPOT: u32 = 1 << 4;
-pub const BLOCK_CALLS: u32 = 1 << 5;
-pub const HIDE_SAVINGS: u32 = 1 << 6;
-pub const JASONS_HOUSE: u32 = 1 << 7;
-pub const KENTON_BACK: u32 = 1 << 8;
-pub const LIVE_THERE: u32 = 1 << 9;
-pub const HOUSE_OLD_WAY: u32 = 1 << 10;
-pub const ONLY_JASON: u32 = 1 << 11;
-pub const MANDY_PAGE: u32 = 1 << 12;
-pub const READY_SAVE: u32 = 1 << 13;
+pub const BLOCK_CALLS: u32 = 1 << 4;
+pub const HIDE_SAVINGS: u32 = 1 << 5;
+pub const JASONS_HOUSE: u32 = 1 << 6;
+pub const KENTON_BACK: u32 = 1 << 7;
+pub const LIVE_THERE: u32 = 1 << 8;
+pub const HOUSE_OLD_WAY: u32 = 1 << 9;
+pub const ONLY_JASON: u32 = 1 << 10;
+pub const MANDY_PAGE: u32 = 1 << 11;
+pub const READY_SAVE: u32 = 1 << 12;
 /// Off unless the file says 1.
 const OFF_AT_FIRST: u32 = HOUSE_OLD_WAY;
 
-const SETTINGS: [(&str, &str); 14] = [
+const SETTINGS: [(&str, &str); 13] = [
     ("on", "The whole mod. 0 turns everything below off."),
     ("hide_story", "Protective Custody, and with it The End of the Road, stays off the map. Turned off, it is back after the next load."),
     ("lock_tower", "The penthouse in the Pegassi tower is locked until you buy or rent it in VC Network."),
     ("the_world_is_yours", "The made-up mission in the Index."),
-    ("save_spot", "After a load you stand where you saved."),
-    ("block_calls", "Nobody calls or texts about the story any more: Giorgio, Abe, Lucia, Cal."),
+    ("block_calls", "Nobody calls or texts about the story any more: Giorgio, Abe, Lucia, Cal, Andrea."),
     ("hide_savings", "Save for the Future (BuckMe) is not on the Story page. BuckMe and your money stay as they are."),
-    ("jasons_house", "Jason's house in Key Lento is as it was in Chapter 1 while you are near it."),
+    ("jasons_house", "Keys Beach House (Jason's house in Key Lento) is as it was in Chapter 1 while you are near it. In a new game you buy it in VC Network, under Homes."),
     ("kenton_back", "Kenton's work goes on, as it does once Kenton's text to Jason has come, and Kenton's scuba gear is in Jason's boat. A save made after that keeps both."),
-    ("jasons_house_home", "Jason lives in his house again: it is on the map, and the bed, wardrobe and fridge work."),
+    ("jasons_house_home", "Jason lives in his house again once it is his: it is on the map, and the bed, wardrobe and fridge work."),
     ("jasons_house_old_way", "Only if the bed, wardrobe or fridge don't work: right at the house the game is also told that it is Chapter 1. Lucia may then stand there in Chapter 1 clothes."),
     ("only_jason", "You play as Jason only: the wheel to switch, meet up or check in doesn't open, and Lucia is kept out of sight."),
     ("mandy_on_page", "The pause menu's first page shows Jason and Mandy instead of Jason and Lucia. Only that page, and only with only_jason on."),
@@ -414,6 +464,20 @@ mod tests {
     }
 
     #[test]
+    fn each_step_is_ended_in_one_way() {
+        let all: Vec<_> = endings().collect();
+        assert_eq!(all.len(), ENDINGS);
+        for (i, a) in all.iter().enumerate() {
+            assert!(all[..i].iter().all(|b| b.0 != a.0), "{:08X}", a.0);
+        }
+        let of = |step| all.iter().find(|e| e.0 == step).unwrap().2.as_str();
+        assert_eq!(of(0x8be2_8736), "post 8BE28736 0x304D4EDD 0");
+        // Not with the output that would start the next wait.
+        assert_eq!(of(0x4bf5_dd3b), "post 4BF5DD3B 0x304D4EDD 0");
+        assert_eq!(of(0xa76d_8a5f), "post A76D8A5F 0xAA19692E 0");
+    }
+
+    #[test]
     fn a_call_ends_as_if_it_was_heard() {
         assert_eq!(heard(0x1d47_c96c), "post 1D47C96C 0x304D4EDD 0");
         assert_eq!(text_came(KENTON_TEXT), "post C22DE347 0xAA19692E 1");
@@ -436,10 +500,12 @@ mod tests {
             Act::Two => t.two = true,
             Act::Sold => (t.home, t.mark, t.unlocked, t.deeds, t.awarded, t.two) = (false, false, false, 0, false, false),
             Act::Mark => t.mark = true,
-            Act::Lend => (t.lent, t.home, t.unlocked, t.deeds) = (true, true, true, 1),
-            Act::Paid => (t.lent, t.awarded, t.two) = (false, true, true),
+            Act::Lend => (t.lent, t.bare, t.deeds) = (true, true, 1),
+            Act::LentAward => (t.bare, t.unlocked, t.deeds) = (false, true, t.deeds + usize::from(second)),
+            Act::Spare => t.deeds = 1,
+            Act::Paid => (t.lent, t.bare, t.awarded, t.two) = (false, false, true, true),
             Act::Back => (t.home, t.mark, t.unlocked, t.deeds) = (false, false, false, 0),
-            Act::Ended => t.lent = false,
+            Act::Ended => (t.lent, t.bare) = (false, false),
         }
         t
     }
@@ -454,7 +520,7 @@ mod tests {
         panic!("it never rests: {t:?}");
     }
     /// As every save after Savage Glory has it.
-    const STORY: Tower = Tower { taken: false, awarded: false, two: false, home: true, unlocked: true, mark: true, deeds: 1, cars: 0, away: true, lent: false, rented: None };
+    const STORY: Tower = Tower { taken: false, awarded: false, two: false, home: true, unlocked: true, mark: true, deeds: 1, cars: 0, away: true, lent: false, bare: false, rented: None };
 
     #[test]
     fn the_tower_is_taken_once_and_all_of_it_comes_back_when_bought() {
@@ -483,6 +549,17 @@ mod tests {
         assert_eq!(tower(Tower { rented: None, ..locked }), Act::Rest);
         let home = settle(Tower { rented: Some(true), ..locked }, true);
         assert!(home.lent && home.home && home.mark && home.deeds == 1 && !home.awarded, "{home:?}");
+        // One thing at a time, in the order of a bought one: deed, entry, award.
+        let mut t = Tower { rented: Some(true), ..locked };
+        let mut order = Vec::new();
+        while tower(t) != Act::Rest {
+            order.push(tower(t));
+            t = after(t, tower(t), true);
+        }
+        assert_eq!(order, [Act::Lend, Act::Open, Act::LentAward, Act::Spare, Act::Mark]);
+        assert!(!home.bare);
+        // One lent by an older version has had its award.
+        assert_eq!(tower(Tower { mark: true, bare: false, ..home }), Act::Rest);
         // Not told for a while: as it is.
         assert_eq!(tower(Tower { rented: None, ..home }), Act::Rest);
         // The rent ends: only once he and his cars are out.
@@ -524,7 +601,7 @@ mod tests {
         assert_eq!(tower(Tower { home: false, ..STORY }), Act::Note);
         for n in 0..256usize {
             let b = |i: usize| n >> i & 1 != 0;
-            let t = Tower { taken: b(0), awarded: b(1), two: b(2), home: b(3), unlocked: b(4), mark: b(5), deeds: 1 + (n >> 6 & 1), cars: 0, away: b(7), lent: false, rented: None };
+            let t = Tower { taken: b(0), awarded: b(1), two: b(2), home: b(3), unlocked: b(4), mark: b(5), deeds: 1 + (n >> 6 & 1), cars: 0, away: b(7), lent: false, bare: false, rented: None };
             let a = tower(t);
             assert_eq!(a == Act::Take, !t.taken && t.home && t.away, "{t:?}");
             assert_eq!(a == Act::Sold, t.taken && t.two && t.deeds == 1 && t.away, "{t:?}");
@@ -548,10 +625,12 @@ mod tests {
 
     #[test]
     fn settings_are_on_unless_turned_off() {
-        assert_eq!(read(&default_file()), 0b11_1011_1111_1111);
-        assert_eq!(read(""), 0b11_1011_1111_1111);
-        assert_eq!(read("lock_tower = 0"), 0b11_1011_1111_1011);
-        assert_eq!(read("hide_story = 0 # show it\nsave_spot=1"), 0b11_1011_1111_1101);
+        assert_eq!(read(&default_file()), 0b1_1101_1111_1111);
+        assert_eq!(read(""), 0b1_1101_1111_1111);
+        assert_eq!(read("lock_tower = 0"), 0b1_1101_1111_1011);
+        assert_eq!(read("hide_story = 0 # show it\nblock_calls=1"), 0b1_1101_1111_1101);
+        // A line of a setting that is gone (1.0.4 and before) changes nothing.
+        assert_eq!(read("save_spot = 0"), read(""));
         assert_eq!(read("on = 0"), 0);
         assert_eq!(read("jasons_house_old_way = 1") & HOUSE_OLD_WAY, HOUSE_OLD_WAY);
         // A file of 1.0.0 gets the four new lines, and only once.

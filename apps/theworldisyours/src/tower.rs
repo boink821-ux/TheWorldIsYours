@@ -120,6 +120,7 @@ pub unsafe fn look(image: usize, ped: [u64; 2], find_all: bool, rented: Option<b
         cars: 0,
         away: false,
         lent: mark(crate::rules::LENT),
+        bare: mark(crate::rules::BARE),
         rented,
     };
     let r = call(image, COORDS, &[ped[0], ped[1], 0]);
@@ -127,7 +128,7 @@ pub unsafe fn look(image: usize, ped: [u64; 2], find_all: bool, rented: Option<b
     seen.away = (at[0] - PLACE[0]).hypot(at[1] - PLACE[1]) > NEAR && at != [0.0, 0.0];
     let mut deeds = Vec::new();
     // The whole list of his things is only walked for the few times it matters.
-    if find_all || matches!(crate::rules::tower(seen), crate::rules::Act::Take | crate::rules::Act::Sold | crate::rules::Act::Back) {
+    if find_all || matches!(crate::rules::tower(seen), crate::rules::Act::Take | crate::rules::Act::Sold | crate::rules::Act::Back | crate::rules::Act::Spare) {
         find(image, inventory, [o[0], o[1], o[2], o[3]], 6, &mut deeds);
         let slots = [0x2255_fa35, 0x1142_580e, hash("slotid_vehicle_2")];
         for d in &deeds {
@@ -211,7 +212,12 @@ impl Look {
 
     /// Asks for the deeds seen to be taken; the game does it a moment later.
     pub fn take(&self) {
-        for d in &self.deeds {
+        self.take_some(usize::MAX);
+    }
+
+    /// The same for so many of them.
+    pub fn take_some(&self, most: usize) {
+        for d in self.deeds.iter().take(most) {
             // The game reads both after this call: they are left to it.
             let block: &'static mut [u64; 4] = Box::leak(Box::new([0; 4]));
             block[2] = 0x5c1d_1191_fbc3_6cf7;
